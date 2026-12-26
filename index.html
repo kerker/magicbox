@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>拍照解魔術方塊</title>
+<meta name="claude:search" content="用手機相機拍下魔術方塊（Rubik's cube）的六個面，自動辨識顏色並算出還原步驟。以可旋轉的 3D 方塊動畫逐步示範每一轉。">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#e9edf2;--card:#fff;--fg:#17202b;--mut:#5c6876;--line:#c9d1db;--acc:#1c54c4;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a22;--card:#1e2631;--fg:#eef2f7;--mut:#9eabbb;--line:#394555;--acc:#7aa7ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141a22;--card:#1e2631;--fg:#eef2f7;--mut:#9eabbb;--line:#394555;--acc:#7aa7ff;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,"PingFang TC","Noto Sans TC",sans-serif}
+main{max-width:440px;margin:auto;padding:16px}
+h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:20px 0 6px}
+p{margin:4px 0;color:var(--mut)}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:8px 14px;cursor:pointer;display:inline-block}
+button.go,.btn.go{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:700}
+button:disabled{opacity:.4}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;justify-content:center}
+.faces{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.face{background:var(--card);border:2px solid var(--line);border-radius:8px;padding:6px;text-align:center;font-size:.85rem}
+.face.on{border-color:var(--acc)}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:#111;padding:2px;margin-top:4px}
+.g i{aspect-ratio:1;border-radius:2px;background:#666}
+.g.big{max-width:240px;margin:8px auto;gap:4px;padding:4px}
+canvas{width:100%;touch-action:none;border-radius:8px;display:block}
+input[type=range]{width:100%}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.sw{width:38px;height:38px;padding:0;border:3px solid var(--line)}
+.sw.on{border-color:var(--fg);transform:scale(1.15)}
+#stage{height:290px;display:flex;align-items:center;justify-content:center;perspective:900px;touch-action:none;overflow:hidden}
+#cube{position:relative;width:0;height:0;transform-style:preserve-3d}
+.st{position:absolute;width:52px;height:52px;left:-26px;top:-26px;border:3px solid #0d0d0d;border-radius:8px;backface-visibility:hidden}
+#move{text-align:center;font-size:1.15rem;font-weight:700;min-height:3.4em}
+#arrow{font-size:2.4rem;line-height:1;color:var(--acc)}
+#list{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+#list button{padding:2px 8px;min-width:40px}
+#list button.on{background:var(--acc);color:var(--bg)}
+[hidden]{display:none!important}
+#msg{color:var(--fg);font-weight:700;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>拍照解魔術方塊</h1>
+<section id="scan">
+<p>依序拍六面，讓方塊正對鏡頭、約佔畫面一半，背景盡量單純，會自動抓格子。以每面<b>中心塊顏色</b>認面，照指示決定哪個顏色朝上。光線均勻、避免反光，辨色會比較準。</p>
+<div class="faces" id="faces"></div>
+<h2 id="how"></h2>
+<div class="row"><label class="btn go">開啟相機拍這一面<input type="file" id="file" accept="image/*" capture="environment"></label></div>
+<div id="crop" hidden>
+<p id="note" role="status"></p>
+<canvas id="cv"></canvas>
+<div id="adjust" hidden>
+<input type="range" id="size" min="30" max="100" value="70" aria-label="九宮格大小">
+<div class="row"><button class="go" id="use">使用這個範圍</button></div>
+</div>
+<div class="row"><button id="redo">位置不對，手動調整</button></div>
+</div>
+<h2>檢查顏色</h2>
+<p>認錯的格子：先選下面的顏色，再點格子修正（也可以全程手動填色）。</p>
+<div class="row" id="pal"></div>
+<div class="g big" id="edit"></div>
+<p id="msg" role="status"></p>
+<div class="row"><button class="go" id="solve">開始解方塊</button><button id="reset">全部重來</button></div>
+</section>
+<section id="play" hidden>
+<p>全程<b>白色中心朝上、綠色中心面向自己</b>拿好。畫面固定顯示上、前、右三面；左、下、後面的轉動，看邊緣顏色怎麼移動。需要時可自行拖曳換角度。</p>
+<div id="stage"><div id="cube"></div></div>
+<div id="move"></div>
+<div class="row"><button id="prev">上一步</button><button class="go" id="next">下一步</button><button id="auto">自動播放</button></div>
+<div id="list"></div>
+<div class="row"><button id="back">回到拍照</button></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/cubejs@1.3.2/lib/cube.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cubejs@1.3.2/lib/solve.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const K='URFDLB', NAME=['白','紅','綠','黃','橘','藍'], SIDE=['上','右','前','下','左','後'];
+const HEX=['#f4f4f0','#d0202a','#0a9a4a','#ffd500','#ff7a00','#1456c8'];
+const REF=[[220,220,215],[180,30,40],[20,150,80],[230,200,30],[240,115,30],[25,80,180]];
+const UP=['藍','白','白','綠','白','白'];
+const ORDER=[0,2,1,5,4,3];
+let rgb=Array(6).fill(null), fix={}, cur=0, pick=0;
+try{const s=JSON.parse(localStorage.getItem('cube'));if(s){rgb=s.rgb;fix=s.fix}}catch(e){}
+const save=()=>{try{localStorage.setItem('cube',JSON.stringify({rgb,fix}))}catch(e){}};
+
+function lab([r,g,b]){
+  const f=v=>(v/=255)>.04045?((v+.055)/1.055)**2.4:v/12.92;
+  r=f(r);g=f(g);b=f(b);
+  const h=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;
+  const x=h((r*.4124+g*.3576+b*.1805)/.95047),y=h(r*.2126+g*.7152+b*.0722),z=h((r*.0193+g*.1192+b*.9505)/1.089);
+  return[116*y-16,500*(x-y),200*(y-z)];
+}
+const sat=([r,g,b])=>{const m=Math.max(r,g,b);return m?(m-Math.min(r,g,b))/m:0};
+const feat=p=>{const l=lab(p);return[l[0]*.35,l[1],l[2],sat(p)*60]};
+const dist=(a,b)=>a.reduce((t,v,k)=>t+(v-b[k])**2,0);
+/* 最小總成本分配（匈牙利演算法），列數 <= 欄數 */
+function assign(C){
+  const n=C.length,m=C[0].length,u=Array(n+1).fill(0),v=Array(m+1).fill(0),p=Array(m+1).fill(0),way=[];
+  for(let i=1;i<=n;i++){
+    p[0]=i;let j0=0;const mv=Array(m+1).fill(Infinity),used=[];
+    do{
+      used[j0]=true;const i0=p[j0];let d=Infinity,j1;
+      for(let j=1;j<=m;j++)if(!used[j]){
+        const c=C[i0-1][j-1]-u[i0]-v[j];
+        if(c<mv[j]){mv[j]=c;way[j]=j0}
+        if(mv[j]<d){d=mv[j];j1=j}
+      }
+      for(let j=0;j<=m;j++)if(used[j]){u[p[j]]+=d;v[j]-=d}else mv[j]-=d;
+      j0=j1;
+    }while(p[j0]);
+    do{const j1=way[j0];p[j0]=p[j1];j0=j1}while(j0);
+  }
+  const r=[];for(let j=1;j<=m;j++)if(p[j])r[p[j]-1]=j-1;
+  return r;
+}
+/* 每色剛好 9 格；依中心塊、手動修正與分組結果反覆校正各色基準 */
+function labels(){
+  const out=Array(54).fill(null);
+  for(let f=0;f<6;f++) out[f*9+4]=f;
+  for(const i in fix) out[i]=fix[i];
+  const F=[];rgb.forEach((face,f)=>face&&face.forEach((p,j)=>F[f*9+j]=feat(p)));
+  const free=[];F.forEach((x,i)=>{if(out[i]===null)free.push(i)});
+  const known=out.slice();
+  let refs=REF.map((v,c)=>F[c*9+4]||feat(v));
+  if(!free.length)return out;
+  const slots=[];
+  for(let c=0;c<6;c++){
+    const left=Math.max(0,9-known.filter(x=>x===c).length);
+    for(let k=0;k<left+9;k++)slots.push([c,k<left?0:1e7]);
+  }
+  for(let it=0;it<6;it++){
+    const res=assign(free.map(i=>slots.map(([c,pen])=>dist(F[i],refs[c])+pen)));
+    res.forEach((s,k)=>out[free[k]]=slots[s][0]);
+    refs=refs.map((old,c)=>{
+      const g=[];F.forEach((x,i)=>{if(out[i]===c){g.push(x);if(known[i]!==null)g.push(x,x)}});
+      return g.length?old.map((_,k)=>g.reduce((t,x)=>t+x[k],0)/g.length):old;
+    });
+  }
+  return out;
+}
+const cells=(l,f)=>l.slice(f*9,f*9+9).map(c=>`<i style="${c===null?'':'background:'+HEX[c]}"></i>`).join('');
+function draw(){
+  const l=labels();
+  $('faces').innerHTML=ORDER.map(f=>`<button class="face${f===cur?' on':''}" data-f="${f}">${NAME[f]}色面 ${rgb[f]?'✓':''}<div class="g">${cells(l,f)}</div></button>`).join('');
+  $('how').textContent=`拍「${NAME[cur]}色中心」面，讓${UP[cur]}色中心那一面朝上`;
+  $('edit').innerHTML=cells(l,cur);
+  $('pal').innerHTML=HEX.map((h,i)=>`<button class="sw${i===pick?' on':''}" style="background:${h}" data-c="${i}" aria-label="${NAME[i]}色"></button>`).join('');
+}
+$('faces').onclick=e=>{const b=e.target.closest('[data-f]');if(b){cur=+b.dataset.f;$('crop').hidden=true;draw()}};
+$('pal').onclick=e=>{if(e.target.dataset.c){pick=+e.target.dataset.c;draw()}};
+$('edit').onclick=e=>{const j=[...$('edit').children].indexOf(e.target);if(j>=0&&j!==4){fix[cur*9+j]=pick;save();draw()}};
+$('reset').onclick=()=>{rgb=Array(6).fill(null);fix={};cur=0;$('msg').textContent='';save();draw()};
+
+/* 照片與取色框 */
+const cv=$('cv'),cx=cv.getContext('2d',{willReadFrequently:true});
+let img,box={x:.5,y:.5};
+function side(){return Math.min(cv.width,cv.height)*$('size').value/100}
+function paint(grid=true){
+  cx.drawImage(img,0,0,cv.width,cv.height);
+  if(!grid)return;
+  const s=side(),x=box.x*cv.width-s/2,y=box.y*cv.height-s/2;
+  for(const[col,w]of[['#000',7],['#fff',3]]){
+    cx.strokeStyle=col;cx.lineWidth=w;
+    for(let i=0;i<3;i++)for(let j=0;j<3;j++)cx.strokeRect(x+i*s/3,y+j*s/3,s/3,s/3);
+  }
+}
+$('file').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{img=await createImageBitmap(file,{imageOrientation:'from-image'})}
+  catch(err){$('msg').textContent='無法讀取這張照片，請改用 JPG 再拍一次。';return}
+  const k=Math.min(1,480/Math.max(img.width,img.height));
+  cv.width=img.width*k;cv.height=img.height*k;box={x:.5,y:.5};
+  $('crop').hidden=false;shot=cur;paint(false);
+  const found=detect(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);
+  if(found){
+    sample(shot,found.pts,found.cell);manual(false);
+    for(const[x,y]of found.pts)for(const[c,r]of[['#000',9],['#fff',6]]){cx.fillStyle=c;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill()}
+    $('how').scrollIntoView();
+  }else{manual(true);$('note').textContent='這張抓不到九宮格，請手動對準，或直接重拍。';paint();cv.scrollIntoView({block:'center'})}
+};
+let drag;
+cv.onpointerdown=e=>{if($('adjust').hidden)return;drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!drag)return;const r=cv.getBoundingClientRect();box.x+=(e.clientX-drag[0])/r.width;box.y+=(e.clientY-drag[1])/r.height;drag=[e.clientX,e.clientY];paint()};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+$('size').oninput=()=>img&&paint();
+/* 自動找九宮格：找出大小相近的方形色塊，再擬合 3×3 */
+function detect(d,W,H){
+  let best=null;
+  const M=Math.min(W,H);
+  for(const th of[10,18,28,40]){
+    const seen=new Uint8Array(W*H),B=[];
+    const near=(a,b)=>Math.abs(d[a*4]-d[b*4])<th&&Math.abs(d[a*4+1]-d[b*4+1])<th&&Math.abs(d[a*4+2]-d[b*4+2])<th;
+    for(let y=0;y<H-1;y++)for(let x=0;x<W-1;x++){
+      const i=y*W+x;
+      if(!near(i,i+1)||!near(i,i+W)||Math.max(d[i*4],d[i*4+1],d[i*4+2])<45)seen[i]=1;
+    }
+    for(let i=0;i<W*H;i++){
+      if(seen[i])continue;
+      seen[i]=1;
+      const q=[i];let sx=0,sy=0,x0=W,x1=0,y0=H,y1=0;
+      for(let k=0;k<q.length;k++){
+        const a=q[k],x=a%W,y=a/W|0;
+        sx+=x;sy+=y;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+        for(const b of[x?a-1:-1,x<W-1?a+1:-1,a-W,a+W])if(b>=0&&b<W*H&&!seen[b]){seen[b]=1;q.push(b)}
+      }
+      const n=q.length,w=x1-x0+1,g=y1-y0+1,s=Math.sqrt(n);
+      if(s>M*.06&&s<M*.34&&w/g>.65&&w/g<1.55&&n/(w*g)>.55)B.push({x:sx/n,y:sy/n,s});
+    }
+    if(B.length>80)B.length=80;
+    for(const a of B)for(const b of B){
+      const ux=b.x-a.x,uy=b.y-a.y,L=Math.hypot(ux,uy);
+      if(ux<=0||Math.abs(uy)>ux*.6||L<a.s*.95||L>a.s*1.6||b.s<a.s*.75||b.s>a.s*1.33)continue;
+      for(let o=0;o<9;o++){
+        const ox=a.x-(o%3)*ux+(o/3|0)*uy,oy=a.y-(o%3)*uy-(o/3|0)*ux;
+        const hit=[];let err=0;
+        for(let j=0;j<3;j++)for(let i=0;i<3;i++){
+          const px=ox+i*ux-j*uy,py=oy+i*uy+j*ux;
+          const c=B.find(c=>Math.hypot(c.x-px,c.y-py)<L*.28&&c.s>a.s*.7&&c.s<a.s*1.4);
+          if(c){hit.push([i,j,c.x,c.y]);err+=Math.hypot(c.x-px,c.y-py)/L}
+        }
+        if(hit.length<5||new Set(hit.map(k=>k[0])).size<3||new Set(hit.map(k=>k[1])).size<3)continue;
+        const cx=ox+ux-uy,cy=oy+uy+ux;
+        if(cx-L<0||cx+L>W||cy-L<0||cy+L>H)continue;
+        const score=hit.length-err*.5-Math.hypot(cx-W/2,cy-H/2)/M;
+        if(!best||score>best.score)best={score,hit,u:[ux,uy],o:[ox,oy]};
+      }
+    }
+  }
+  if(!best)return null;
+  /* 用命中的色塊平均修正原點 */
+  const[ux,uy]=best.u;let ox=0,oy=0;
+  for(const[i,j,x,y]of best.hit){ox+=x-i*ux+j*uy;oy+=y-i*uy-j*ux}
+  ox/=best.hit.length;oy/=best.hit.length;
+  const pts=[];
+  for(let j=0;j<3;j++)for(let i=0;i<3;i++)pts.push([ox+i*ux-j*uy,oy+i*uy+j*ux]);
+  return{pts,cell:Math.hypot(ux,uy)};
+}
+/* 取 9 格顏色並跳到下一個還沒拍的面 */
+function sample(f,pts,cell){
+  const n=Math.max(4,Math.round(cell*.5));
+  rgb[f]=pts.map(([x,y],i)=>{
+    const d=cx.getImageData(x-n/2,y-n/2,n,n).data;
+    let px=[];for(let p=0;p<d.length;p+=4)px.push([d[p],d[p+1],d[p+2]]);
+    /* 彩色貼紙只取高飽和像素以避開反光；白色中心避開彩色 logo */
+    const vivid=px.filter(q=>sat(q)>.45&&Math.max(...q)>50),pale=px.filter(q=>sat(q)<.25&&Math.max(...q)>90);
+    if(f===0&&i===4){if(pale.length>px.length*.15)px=pale}
+    else if(vivid.length>px.length*.3)px=vivid;
+    return[0,1,2].map(k=>px.map(q=>q[k]).sort((a,b)=>a-b)[px.length>>1]);
+  });
+  for(let j=0;j<9;j++)delete fix[f*9+j];
+  const nx=ORDER.find(k=>!rgb[k]);cur=nx??f;
+  save();draw();
+}
+let shot=0;
+function manual(on){
+  $('adjust').hidden=!on;$('redo').hidden=on;
+  $('note').textContent=on?'拖曳白色九宮格對準方塊，用滑桿調整大小。':`已自動辨識${NAME[shot]}色面${ORDER.some(k=>!rgb[k])?'，請接著拍下一面。':'，六面都拍好了。'}`;
+}
+$('redo').onclick=()=>{cur=shot;draw();manual(true);paint()};
+$('use').onclick=()=>{
+  paint(false);
+  const s=side(),x=box.x*cv.width-s/2,y=box.y*cv.height-s/2;
+  sample(shot,[...Array(9)].map((_,i)=>[x+(i%3+.5)*s/3,y+((i/3|0)+.5)*s/3]),s/3);
+  $('crop').hidden=true;$('faces').scrollIntoView();
+};
+
+/* 檢查是否為合法方塊 */
+function check(str){
+  for(const k of K)if(str.split(k).length!==10)return'每種顏色要剛好 9 格，請檢查並修正。';
+  const c=Cube.fromString(str),sum=a=>a.reduce((x,y)=>x+y,0);
+  const par=p=>p.reduce((n,v,i)=>n+p.slice(i+1).filter(w=>w<v).length,0)%2;
+  if(c.asString()!==str||new Set(c.cp).size!==8||new Set(c.ep).size!==12)return'有不存在或重複的方塊組合，請檢查顏色與拍攝時朝上的方向。';
+  if(sum(c.co)%3||sum(c.eo)%2||par(c.cp)!==par(c.ep))return'這個狀態轉不出來：請檢查顏色與拍攝方向；若都正確，可能有角或邊被拆裝過。';
+}
+let ready=false,moves=[],states=[],step=0,busy=false,timer=0;
+$('solve').onclick=()=>{
+  if(typeof Cube==='undefined'){$('msg').textContent='解題程式庫載入失敗，請檢查網路後重新整理。';return}
+  const l=labels();
+  const str=l.map(c=>c===null?'?':K[c]).join('');
+  const err=check(str);
+  if(err){$('msg').textContent=err;return}
+  $('msg').textContent='計算中，第一次約需數秒到十幾秒…';$('solve').disabled=true;
+  setTimeout(()=>{
+    try{
+      const c=Cube.fromString(str);
+      if(c.isSolved())moves=[];
+      else{if(!ready){Cube.initSolver();ready=true}moves=c.solve().trim().split(/\s+/)}
+      states=[str];for(const m of moves){c.move(m);states.push(c.asString())}
+      step=0;$('msg').textContent='';$('scan').hidden=true;$('play').hidden=false;show();scrollTo(0,0);
+    }catch(e){$('msg').textContent='計算失敗，請重新整理頁面再試。'}
+    $('solve').disabled=false;
+  },60);
+};
+
+/* 3D 方塊 */
+const N=[[0,-1,0],[1,0,0],[0,0,1],[0,1,0],[-1,0,0],[0,0,-1]];
+const Rt=[[1,0,0],[0,0,-1],[1,0,0],[1,0,0],[0,0,1],[-1,0,0]];
+const Dn=[[0,0,1],[0,1,0],[0,1,0],[0,0,-1],[0,1,0],[0,1,0]];
+const st=[...Array(54)].map((_,i)=>{
+  const f=i/9|0,c=i%3-1,r=(i%9/3|0)-1;
+  const p=N[f].map((n,k)=>52*(1.5*n+c*Rt[f][k]+r*Dn[f][k]));
+  const el=document.createElement('div');el.className='st';
+  const base=`matrix3d(${Rt[f]},0,${Dn[f]},0,${N[f]},0,${p},1)`;
+  $('cube').append(el);return{el,p,base};
+});
+let rx=-28,ry=-35;
+const view=()=>$('cube').style.transform=`rotateX(${rx}deg) rotateY(${ry}deg)`;
+let vd;
+$('stage').onpointerdown=e=>{vd=[e.clientX,e.clientY];$('stage').setPointerCapture(e.pointerId)};
+$('stage').onpointermove=e=>{if(!vd)return;ry+=(e.clientX-vd[0])*.6;rx-=(e.clientY-vd[1])*.6;vd=[e.clientX,e.clientY];view()};
+$('stage').onpointerup=$('stage').onpointercancel=()=>vd=null;
+function show(){
+  st.forEach((s,i)=>{s.el.style.transition='none';s.el.style.transform=s.base;s.el.style.background=HEX[K.indexOf(states[step][i])]});
+  const m=moves[step];
+  if(m){
+    const f=K.indexOf(m[0]),two=m[1]==='2',ccw=m[1]==="'";
+    $('move').innerHTML=`第 ${step+1} / ${moves.length} 步：${m}<div id="arrow">${ccw?'↺':'↻'}${two?' ×2':''}</div>轉${SIDE[f]}面（${NAME[f]}色中心）${two?'180°':(ccw?'逆':'順')+'時針 90°'}<p>方向以正對該面來看</p>`;
+  }else $('move').textContent=moves.length?'完成，方塊還原了！':'這顆方塊已經是還原狀態。';
+  view();
+  $('list').innerHTML=moves.map((m,i)=>`<button data-i="${i}" class="${i===step?'on':''}">${m}</button>`).join('');
+  $('prev').disabled=!step;$('next').disabled=step>=moves.length;
+}
+/* 180° 分成兩次 90°，中間停頓 */
+function next(){
+  if(busy||step>=moves.length)return;
+  busy=true;
+  const m=moves[step],f=K.indexOf(m[0]),dir=m[1]==="'"?-1:1,times=m[1]==='2'?2:1;
+  const layer=st.filter(s=>s.p.reduce((t,v,k)=>t+v*N[f][k],0)>30);
+  let n=0;
+  const turn=()=>{
+    if(times===2)$('arrow').textContent=`↻ 第 ${n+1} 下／共 2 下`;
+    let t0;
+    const frame=t=>{
+      t0??=t;
+      const k=Math.min(1,(t-t0)/1200),a=dir*90*(n+k);
+      layer.forEach(s=>s.el.style.transform=`rotate3d(${N[f]},${a}deg) ${s.base}`);
+      if(k<1)return requestAnimationFrame(frame);
+      if(++n<times)return setTimeout(turn,800);
+      setTimeout(()=>{busy=false;step++;show();if(timer)timer=setTimeout(play,1200)},times===2?400:100);
+    };
+    requestAnimationFrame(frame);
+  };
+  turn();
+}
+function play(){if(step>=moves.length)stop();else next()}
+function stop(){clearTimeout(timer);timer=0;$('auto').textContent='自動播放'}
+$('next').onclick=()=>{stop();next()};
+$('prev').onclick=()=>{stop();if(!busy&&step){step--;show()}};
+$('auto').onclick=()=>{
+  if(timer)return stop();
+  $('auto').textContent='暫停';timer=1;play();
+};
+$('list').onclick=e=>{if(e.target.dataset.i&&!busy){stop();step=+e.target.dataset.i;show()}};
+$('back').onclick=()=>{stop();$('play').hidden=true;$('scan').hidden=false};
+draw();
+</script>
+</body>
+</html>
